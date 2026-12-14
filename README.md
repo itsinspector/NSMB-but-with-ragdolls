@@ -1,115 +1,115 @@
 # NSMB but with ragdolls
 
-Mod di **New Super Mario Bros. (DS) (US)** che aggiunge un ragdoll fisico articolato a Mario e Luigi: cadute, botte contro i muri, derapate e colpi dei nemici li fanno crollare come pupazzi.
+A **New Super Mario Bros. (DS) (US)** mod that gives Mario and Luigi an articulated physics ragdoll: falls, wall crashes, skids and enemy hits make them collapse like puppets.
 
-Il codice è scritto in C++ e viene inserito nel gioco con [NCPatcher](https://github.com/TheGameratorT/NCPatcher), partendo dal template [NSMB-Code-Template](https://github.com/MammaMiaTeam/NSMB-Code-Template).
+The code is written in C++ and inserted into the game with [NCPatcher](https://github.com/TheGameratorT/NCPatcher), built on top of [NSMB-Code-Template](https://github.com/MammaMiaTeam/NSMB-Code-Template).
 
-> Questo repository **non contiene la ROM** né file del Nitro SDK. Ti serve una tua copia legale del gioco (versione US).
+> This repository does **not** contain the ROM or any Nitro SDK files. You need your own legal copy of the game (US version).
 
 ---
 
-## Funzionalità
+## Features
 
-### Ragdoll fisico (`source/ragdoll/`)
-- Scheletro a particelle con integrazione Verlet, vincoli di distanza e limiti angolari per ginocchia, gomiti, collo e bacino.
-- Collisione di ogni parte del corpo con i tile del livello: blocchi pieni, semisolidi, pendenze e pendenze sul soffitto.
-- Il modello 3D segue la fisica: l'animazione NSBCA viene sostituita osso per osso.
-- Rimbalzo delle singole parti e del corpo intero, con rotazione.
-- Su terreno piano il corpo si ferma, sulle pendenze scivola e rotola.
-- Tutta la fisica per frame è in virgola fissa (fx32): il DS non ha unità per i float.
+### Physics ragdoll (`source/ragdoll/`)
+- Particle skeleton with Verlet integration, distance constraints and angle limits for knees, elbows, neck and pelvis.
+- Every body part collides with the level tiles: solid blocks, semisolids, slopes and ceiling slopes.
+- The 3D model follows the physics: the NSBCA animation is overridden bone by bone.
+- Bouncing of single body parts and of the whole body, with spin.
+- On flat ground the body comes to rest; on slopes it slides and rolls down.
+- All per-frame physics runs in fixed point (fx32), because the DS has no floating-point unit.
 
-**Cosa fa partire il ragdoll**
+**What triggers the ragdoll**
 
-| Evento | Descrizione |
+| Event | Description |
 |---|---|
-| Caduta da altezza elevata | Dopo ~7 tile di caduta libera il ragdoll parte in aria; all'atterraggio c'è una "botta" con suono e scossa. Oltre ~13 tile si perde il power-up. |
-| Scivolata su pendenza | Sbattere forte contro un muro mentre si scivola fa danno. |
-| Wall bonk | Correndo quasi alla velocità massima contro un muro si viene sbalzati all'indietro. |
-| Derapata | Una derapata troppo lunga ad alta velocità fa cadere di schiena. |
-| Knockback | Quando un nemico ti fa perdere il power-up vieni lanciato all'indietro. |
+| High fall | After ~7 tiles of free fall the ragdoll starts mid-air; landing gives a "thud" with sound and screen shake. Falling more than ~13 tiles makes you lose your power-up. |
+| Slope slide | Crashing hard into a wall while sliding deals damage. |
+| Wall bonk | Running into a wall at near top speed knocks you backwards. |
+| Skid fall | Skidding for too long at high speed makes you fall on your back. |
+| Knockback | When an enemy makes you lose your power-up, you get thrown backwards. |
 
-Ogni evento si può attivare o disattivare, e tutti i valori (gravità, elasticità, attrito, rigidità, limiti angolari, suoni…) si regolano in [`source/ragdoll/ragdoll.hpp`](source/ragdoll/ragdoll.hpp).
+Each event can be turned on or off, and every value (gravity, bounciness, friction, stiffness, angle limits, sounds…) can be tuned in [`source/ragdoll/ragdoll.hpp`](source/ragdoll/ragdoll.hpp).
 
-### Menù selezione livello (`source/levelselect.cpp`)
-Premi **START + SELECT** durante un livello o sulla mappa:
-1. scegli il mondo con **SU/GIÙ**, conferma con **A** (**B** chiude);
-2. scegli il livello con **SU/GIÙ**, entra con **A** (**B** torna ai mondi).
+### Level select menu (`source/levelselect.cpp`)
+Press **START + SELECT** during a level or on the world map:
+1. pick the world with **UP/DOWN**, confirm with **A** (**B** closes the menu);
+2. pick the level with **UP/DOWN**, enter it with **A** (**B** goes back to the world list).
 
-Il menù compare sullo schermo inferiore e mette in pausa il gioco.
+The menu appears on the bottom screen and pauses the game.
 
-### Power-up senza freeze (`source/nopowerupfreeze.cpp`)
-Prendendo o perdendo un power-up il livello non si blocca più: nemici, oggetti e particelle continuano a muoversi, come nel multiplayer. La soluzione si ispira a [nsmb-coop](https://github.com/ShaneDoyle/nsmb-coop).
+### No power-up freeze (`source/nopowerupfreeze.cpp`)
+Getting or losing a power-up no longer freezes the level: enemies, objects and particles keep moving, like in multiplayer. The approach is based on [nsmb-coop](https://github.com/ShaneDoyle/nsmb-coop).
 
-### Avvio rapido (`source/instantboot.cpp`)
-Utility del template per i test: salta le schermate iniziali ed entra subito nel livello 1-1. Elimina il file per avere l'avvio normale.
+### Instant boot (`source/instantboot.cpp`)
+Testing utility from the template: skips the intro screens and goes straight into level 1-1. Delete the file to restore the normal boot.
 
 ---
 
-## Struttura del progetto
+## Project structure
 
 ```
 NSMB-but-with-ragdolls/
-├── source/                  codice della mod (compilato da NCPatcher)
+├── source/                  mod code (compiled by NCPatcher)
 │   ├── ragdoll/
-│   │   ├── ragdoll.cpp      simulazione, collisioni, posa del modello, hook
-│   │   └── ragdoll.hpp      tutte le impostazioni del ragdoll
+│   │   ├── ragdoll.cpp      simulation, collisions, model pose, hooks
+│   │   └── ragdoll.hpp      all ragdoll settings
 │   ├── levelselect.cpp
 │   ├── nopowerupfreeze.cpp
 │   └── instantboot.cpp
 ├── assets/
-│   ├── textures/            texture e modelli (ncg, ncl, nsbmd, nmt)
-│   ├── screens/             immagini degli schermi (enpg) e template GIMP
+│   ├── textures/            textures and models (ncg, ncl, nsbmd, nmt)
+│   ├── screens/             screen images (enpg) and GIMP template
 │   ├── sound/               sound_data.sdat
 │   └── icons/
 ├── tools/
-│   ├── convert_sdk.py       converte gli header del Nitro SDK per GCC
+│   ├── convert_sdk.py       converts the Nitro SDK headers for GCC
 │   └── run_convert_sdk.bat
-├── arm9.json                configurazione NCPatcher per l'ARM9
-├── ncpatcher.json           configurazione generale di NCPatcher
-└── buildrules.txt           regole per nds-build (solo modalità standalone)
+├── arm9.json                NCPatcher ARM9 configuration
+├── ncpatcher.json           general NCPatcher configuration
+└── buildrules.txt           nds-build rules (standalone mode only)
 ```
 
-Cartelle e file che **non** sono nel repository (vedi `.gitignore`):
-- `include/`, `symbols7.x`, `symbols9.x`: Nitro SDK, Nitro System e NSMB-Code-Reference;
-- `backup/`, `build/`, `__tmp/`: generati da NCPatcher;
-- la ROM (`*.nds`) e i salvataggi.
+Files and folders that are **not** in the repository (see `.gitignore`):
+- `include/`, `symbols7.x`, `symbols9.x`: Nitro SDK, Nitro System and NSMB-Code-Reference;
+- `backup/`, `build/`, `__tmp/`: generated by NCPatcher;
+- the ROM (`*.nds`) and save files.
 
 ---
 
-## Compilazione
+## Building
 
-### Requisiti
-- [NSMBe fork di MammaMiaTeam](https://github.com/MammaMiaTeam/NSMB-Editor/releases) (consigliato) oppure [nds-extract e nds-build](https://github.com/MammaMiaTeam/Fireflower/releases)
-- [NCPatcher](https://github.com/TheGameratorT/NCPatcher/releases) nel `Path`
-- [ARM GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (`arm-none-eabi`) nel `Path`
+### Requirements
+- [MammaMiaTeam NSMBe fork](https://github.com/MammaMiaTeam/NSMB-Editor/releases) (recommended) or [nds-extract and nds-build](https://github.com/MammaMiaTeam/Fireflower/releases)
+- [NCPatcher](https://github.com/TheGameratorT/NCPatcher/releases) in your `Path`
+- [ARM GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (`arm-none-eabi`) in your `Path`
 - [NSMB-Code-Reference](https://github.com/MammaMiaTeam/NSMB-Code-Reference)
 - [Python 3](https://www.python.org/downloads/)
-- Nitro SDK 3.0 + Nitro System (librerie Nintendo, non distribuibili)
+- Nitro SDK 3.0 + Nitro System (Nintendo libraries, cannot be redistributed)
 
-### Preparazione (una volta sola)
-1. Clona il repository in un percorso **senza spazi**.
-2. Copia la cartella `include` del Nitro SDK 3.0 e del Nitro System nella radice del progetto.
-3. Avvia `tools/run_convert_sdk.bat` (oppure `py -3 tools/convert_sdk.py` dalla radice).
-4. Dall'NSMB-Code-Reference copia `symbols7.x`, `symbols9.x` e la cartella `include` nella radice.
-5. Metti nella radice una ROM **pulita** di NSMB DS (US), ad esempio `NSMB-but-with-ragdolls.nds`.
+### Setup (one time only)
+1. Clone the repository to a path **without spaces**.
+2. Copy the `include` folder of Nitro SDK 3.0 and Nitro System into the project root.
+3. Run `tools/run_convert_sdk.bat` (or `py -3 tools/convert_sdk.py` from the project root).
+4. From NSMB-Code-Reference, copy `symbols7.x`, `symbols9.x` and the `include` folder into the project root.
+5. Put a **clean** NSMB DS (US) ROM in the project root, for example `NSMB-but-with-ragdolls.nds`.
 
-### Con NSMBe + NCPatcher (consigliato)
-1. Apri la ROM con NSMBe e vai in `Tools/Options`.
-2. Imposta `Code patching method` su `NCPatcher`.
-3. Premi `Compile and insert`.
+### With NSMBe + NCPatcher (recommended)
+1. Open the ROM with NSMBe and go to `Tools/Options`.
+2. Set `Code patching method` to `NCPatcher`.
+3. Click `Compile and insert`.
 
-Se cambi molti file, `Clean build` cancella la cartella `build`. La cartella `backup` contiene i binari originali della ROM: non cancellarla finché usi la stessa ROM.
+If you change a lot of files, `Clean build` deletes the `build` folder. The `backup` folder holds the ROM's original binaries: don't delete it as long as you keep using the same ROM.
 
 ### NCPatcher standalone
-1. Estrai la ROM con nds-extract nella cartella indicata da `filesystem` in `ncpatcher.json`.
-2. Lancia `ncpatcher` nella radice del progetto.
-3. Ricostruisci la ROM con nds-build usando `buildrules.txt` (sostituisci `FILESYSTEM_PATH`).
+1. Extract the ROM with nds-extract into the folder set as `filesystem` in `ncpatcher.json`.
+2. Run `ncpatcher` in the project root.
+3. Rebuild the ROM with nds-build using `buildrules.txt` (replace `FILESYSTEM_PATH` first).
 
 ---
 
-## Crediti
-- [NSMB-Code-Template](https://github.com/MammaMiaTeam/NSMB-Code-Template) e [NSMB-Code-Reference](https://github.com/MammaMiaTeam/NSMB-Code-Reference): MammaMiaTeam
-- [NCPatcher](https://github.com/TheGameratorT/NCPatcher) e `instantboot.cpp`: TheGameratorT
-- Idea per il power-up senza freeze: [nsmb-coop](https://github.com/ShaneDoyle/nsmb-coop)
+## Credits
+- [NSMB-Code-Template](https://github.com/MammaMiaTeam/NSMB-Code-Template) and [NSMB-Code-Reference](https://github.com/MammaMiaTeam/NSMB-Code-Reference): MammaMiaTeam
+- [NCPatcher](https://github.com/TheGameratorT/NCPatcher) and `instantboot.cpp`: TheGameratorT
+- No power-up freeze idea: [nsmb-coop](https://github.com/ShaneDoyle/nsmb-coop)
 
-New Super Mario Bros. è un marchio di Nintendo. Progetto amatoriale senza scopo di lucro, non affiliato a Nintendo.
+New Super Mario Bros. is a trademark of Nintendo. This is a non-commercial fan project, not affiliated with Nintendo.

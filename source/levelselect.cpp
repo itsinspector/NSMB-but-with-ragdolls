@@ -1,39 +1,39 @@
 #include <nsmb.hpp>
 
 /*
-	Menù di selezione livello.
+	Level select menu.
 
-	Premi START + SELECT (durante un livello o sulla mappa) per aprirlo:
-		1. scegli il mondo (SU/GIÙ, A per confermare, B per chiudere)
-		2. scegli il livello (SU/GIÙ, A per entrare, B per tornare ai mondi)
+	Press START + SELECT (during a level or on the world map) to open it:
+		1. pick the world (UP/DOWN, A to confirm, B to close)
+		2. pick the level (UP/DOWN, A to enter, B to go back to the worlds)
 
-	Il menù è disegnato sullo schermo inferiore (BG0 del motore 2D secondario) con un
-	font 5x7 incorporato. Mentre è aperto l'intero gioco è in pausa (gli oggetti non
-	vengono aggiornati); chiudendolo con B tutto torna com'era: VRAM, palette e
-	registri dello schermo inferiore vengono salvati e ripristinati.
+	The menu is drawn on the bottom screen (BG0 of the secondary 2D engine) with a
+	built-in 5x7 font. While it is open the whole game is paused (objects are not
+	updated); closing it with B puts everything back as it was: the bottom screen's
+	VRAM, palettes and registers are saved and restored.
 
-	HOOK (NCPatcher, arm9):
-		ncp_call(0x02004ED0)  App::gameLoop -> Input::update                    legge i tasti e gestisce il menù
-		ncp_call(0x02004EE8)  App::gameLoop -> ProcessManager::updateProcessLists  saltato mentre il menù è aperto
+	HOOKS (NCPatcher, arm9):
+		ncp_call(0x02004ED0)  App::gameLoop -> Input::update                    reads the keys and runs the menu
+		ncp_call(0x02004EE8)  App::gameLoop -> ProcessManager::updateProcessLists  skipped while the menu is open
 */
 
 namespace {
 
 // ============================================================================
-//  Configurazione
+//  Configuration
 // ============================================================================
 
 constexpr u16 OpenKeys = Keys::Start | Keys::Select;
 
 constexpr u16 rgb(u32 r, u32 g, u32 b) {
-	return u16(r | (g << 5) | (b << 10));	// componenti 0..31
+	return u16(r | (g << 5) | (b << 10));	// components 0..31
 }
 
-constexpr u16 ColorBackdrop	= rgb(2, 4, 12);	// sfondo
-constexpr u16 ColorTitle	= rgb(8, 31, 31);	// titoli
-constexpr u16 ColorSelected	= rgb(31, 31, 0);	// voce selezionata
-constexpr u16 ColorText		= rgb(31, 31, 31);	// testo normale
-constexpr u16 ColorHint		= rgb(18, 18, 22);	// istruzioni
+constexpr u16 ColorBackdrop	= rgb(2, 4, 12);	// background
+constexpr u16 ColorTitle	= rgb(8, 31, 31);	// titles
+constexpr u16 ColorSelected	= rgb(31, 31, 0);	// selected entry
+constexpr u16 ColorText		= rgb(31, 31, 31);	// normal text
+constexpr u16 ColorHint		= rgb(18, 18, 22);	// instructions
 
 constexpr u8 PalTitle		= 12;
 constexpr u8 PalHint		= 13;
@@ -42,12 +42,12 @@ constexpr u8 PalText		= 15;
 constexpr u8 FirstPal		= 12;
 constexpr u8 PalCount		= 4;
 
-// Area della VRAM BG secondaria usata dal menù (dentro i primi 32 KB, validi con qualsiasi banco)
+// Secondary BG VRAM area used by the menu (inside the first 32 KB, valid with any bank)
 constexpr u32 CharBase		= 1;	// 0x06204000
 constexpr u32 ScreenBase	= 15;	// 0x06207800
 
 // ============================================================================
-//  Font 5x7 (bit 4 = colonna sinistra)
+//  5x7 font (bit 4 = left column)
 // ============================================================================
 
 struct Glyph {
@@ -56,7 +56,7 @@ struct Glyph {
 };
 
 constexpr Glyph glyphs[] = {
-	{ ' ', { 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000 } },	// tile 0 = vuoto
+	{ ' ', { 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000, 0b00000 } },	// tile 0 = empty
 	{ 'A', { 0b01110, 0b10001, 0b10001, 0b11111, 0b10001, 0b10001, 0b10001 } },
 	{ 'B', { 0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110 } },
 	{ 'C', { 0b01110, 0b10001, 0b10000, 0b10000, 0b10000, 0b10001, 0b01110 } },
@@ -112,27 +112,27 @@ u16 glyphTile(char c) {
 }
 
 // ============================================================================
-//  Livelli
+//  Levels
 // ============================================================================
 
 struct NodeInfo {
 	u8 node;			// StageNodes::*
-	const char* name;	// nullptr = numero del livello
+	const char* name;	// nullptr = level number
 };
 
-// Ordine in cui compaiono nel menù
+// Order in which they appear in the menu
 constexpr NodeInfo nodeList[] = {
 	{ 1, nullptr }, { 2, nullptr }, { 3, nullptr }, { 4, nullptr },
 	{ 5, nullptr }, { 6, nullptr }, { 7, nullptr }, { 8, nullptr },
 	{ StageNodes::A,           "A" },
 	{ StageNodes::B,           "B" },
 	{ StageNodes::C,           "C" },
-	{ StageNodes::GhostHouse,  "CASA STREGATA" },
-	{ StageNodes::Tower,       "TORRE" },
-	{ StageNodes::Tower2,      "TORRE 2" },
-	{ StageNodes::Castle,      "CASTELLO" },
-	{ StageNodes::FinalCastle, "CASTELLO FINALE" },
-	{ StageNodes::Cannon,      "CANNONE" },
+	{ StageNodes::GhostHouse,  "GHOST HOUSE" },
+	{ StageNodes::Tower,       "TOWER" },
+	{ StageNodes::Tower2,      "TOWER 2" },
+	{ StageNodes::Castle,      "CASTLE" },
+	{ StageNodes::FinalCastle, "FINAL CASTLE" },
+	{ StageNodes::Cannon,      "CANNON" },
 };
 constexpr u32 NodeListCount = sizeof(nodeList) / sizeof(nodeList[0]);
 
@@ -140,7 +140,7 @@ constexpr u32 WorldCount = 8;
 constexpr u32 MaxLevels = NodeListCount;
 
 // ============================================================================
-//  Hardware schermo inferiore
+//  Bottom screen hardware
 // ============================================================================
 
 NTR_INLINE volatile u32& regDispcnt()	{ return *reinterpret_cast<volatile u32*>(0x04001000); }
@@ -154,7 +154,7 @@ NTR_INLINE volatile u16* tileVram()		{ return reinterpret_cast<volatile u16*>(0x
 NTR_INLINE volatile u16* mapVram()		{ return reinterpret_cast<volatile u16*>(0x06200000 + ScreenBase * 0x800); }
 NTR_INLINE volatile u16* bgPalette()	{ return reinterpret_cast<volatile u16*>(0x05000400); }
 
-constexpr u32 TileWords = GlyphCount * 16;		// u16 per i tile del font
+constexpr u32 TileWords = GlyphCount * 16;		// u16s for the font tiles
 constexpr u32 MapWords = 32 * 32;
 
 struct SavedScreen {
@@ -169,7 +169,7 @@ struct SavedScreen {
 };
 
 // ============================================================================
-//  Stato
+//  State
 // ============================================================================
 
 enum class Page : u8 {
@@ -179,7 +179,7 @@ enum class Page : u8 {
 
 struct Menu {
 	bool open;
-	bool blockUpdate;		// salta l'aggiornamento del gioco in questo frame
+	bool blockUpdate;		// skips the game update this frame
 	bool dirty;
 	Page page;
 	s32 world;
@@ -208,7 +208,7 @@ void ensureInit() {
 }
 
 // ============================================================================
-//  Disegno
+//  Drawing
 // ============================================================================
 
 void saveScreen() {
@@ -264,7 +264,7 @@ void uploadFont() {
 				u8 bits = glyphs[g].rows[y];
 				for (u32 x = 0; x < 5; x++)
 					if (bits & (0x10 >> x))
-						row |= 1u << ((x + 1) * 4);	// colonne 1..5, colore 1
+						row |= 1u << ((x + 1) * 4);	// columns 1..5, color 1
 			}
 
 			vram[g * 16 + y * 2 + 0] = u16(row & 0xFFFF);
@@ -291,7 +291,7 @@ void setupPalettes() {
 
 void applyRegisters() {
 
-	// BG0: priorità 0, 16 colori, 256x256
+	// BG0: priority 0, 16 colors, 256x256
 	regBg0cnt() = u16((CharBase << 2) | (ScreenBase << 8));
 	regBg0hofs() = 0;
 	regBg0vofs() = 0;
@@ -299,12 +299,12 @@ void applyRegisters() {
 	regBright() = 0;
 
 	u32 disp = g_saved.dispcnt;
-	disp &= ~u32(0x7);			// modo BG 0
-	disp &= ~u32(0x1F00);		// solo BG0, niente OBJ
-	disp &= ~u32(0xE000);		// niente finestre
+	disp &= ~u32(0x7);			// BG mode 0
+	disp &= ~u32(0x1F00);		// BG0 only, no OBJ
+	disp &= ~u32(0xE000);		// no windows
 	disp &= ~u32(0x30000);
-	disp |= 0x10000;			// visualizzazione normale
-	disp |= 0x0100;				// BG0 attivo
+	disp |= 0x10000;			// normal display
+	disp |= 0x0100;				// BG0 enabled
 	regDispcnt() = disp;
 
 }
@@ -321,7 +321,7 @@ void drawText(u32 x, u32 y, const char* text, u8 palette) {
 		map[y * 32 + x] = u16(glyphTile(*text) | (u16(palette) << 12));
 }
 
-// Piccolo costruttore di stringhe
+// Tiny string builder
 struct Text {
 
 	char buf[33];
@@ -382,24 +382,24 @@ void redraw() {
 
 	if (g_menu.page == Page::Worlds) {
 
-		drawText(2, 1, "SELEZIONA IL MONDO", PalTitle);
+		drawText(2, 1, "SELECT A WORLD", PalTitle);
 
 		for (u32 w = 0; w < WorldCount; w++) {
 			bool sel = s32(w) == g_menu.cursor;
 			Text t;
-			t.add("MONDO ").add(w + 1);
+			t.add("WORLD ").add(w + 1);
 			if (sel)
 				drawText(3, 4 + w * 2, ">", PalSelected);
 			drawText(5, 4 + w * 2, t.buf, sel ? PalSelected : PalText);
 		}
 
-		drawText(2, 21, "A: CONFERMA   B: ESCI", PalHint);
-		drawText(2, 22, "SU/GIU: SCEGLI", PalHint);
+		drawText(2, 21, "A: CONFIRM   B: EXIT", PalHint);
+		drawText(2, 22, "UP/DOWN: CHOOSE", PalHint);
 
 	} else {
 
 		Text title;
-		title.add("MONDO ").add(u32(g_menu.world + 1)).add(": SCEGLI IL LIVELLO");
+		title.add("WORLD ").add(u32(g_menu.world + 1)).add(": SELECT A LEVEL");
 		drawText(1, 1, title.buf, PalTitle);
 
 		for (u32 i = 0; i < g_menu.levelCount; i++) {
@@ -420,8 +420,8 @@ void redraw() {
 
 		}
 
-		drawText(1, 21, "A: ENTRA   B: INDIETRO", PalHint);
-		drawText(1, 22, "SU/GIU: SCEGLI", PalHint);
+		drawText(1, 21, "A: ENTER   B: BACK", PalHint);
+		drawText(1, 22, "UP/DOWN: CHOOSE", PalHint);
 
 	}
 
@@ -430,7 +430,7 @@ void redraw() {
 }
 
 // ============================================================================
-//  Logica
+//  Logic
 // ============================================================================
 
 bool sceneAllowed() {
@@ -490,19 +490,19 @@ void enterLevel(u8 world, u8 stage) {
 	}
 
 	Game::loadLevel(
-		SceneID::StageIntro,	// scena
+		SceneID::StageIntro,	// scene
 		0,						// vs mode
-		world, stage, 0,		// mondo, livello, area
+		world, stage, 0,		// world, level, area
 		0, 1,					// player ID, player mask
-		character, character,	// personaggio 1, personaggio 2
+		character, character,	// character 1, character 2
 		powerup,				// power-up
-		-1,						// entrata (default)
+		-1,						// entrance (default)
 		1,						// flag
-		1,						// <inutilizzato>
-		-1,						// modalità controlli
-		1,						// <inutilizzato>
+		1,						// <unused>
+		-1,						// control mode
+		1,						// <unused>
 		0,						// challenge mode
-		-1						// seed RNG
+		-1						// RNG seed
 	);
 
 }
@@ -585,7 +585,7 @@ void onInputUpdated() {
 
 		if ((held & OpenKeys) == OpenKeys && (pressed & OpenKeys)) {
 			openMenu();
-			g_menu.blockUpdate = true;	// il gioco non vede START (niente menù di pausa)
+			g_menu.blockUpdate = true;	// the game doesn't see START (no pause menu)
 			clearPlayerInput();
 			redraw();
 		}
@@ -594,13 +594,13 @@ void onInputUpdated() {
 
 	}
 
-	// Il gioco ha cambiato scena da solo mentre il menù era aperto: chiudi
+	// The game changed scene on its own while the menu was open: close it
 	if (!sceneAllowed()) {
 		closeMenu();
 		return;
 	}
 
-	g_menu.blockUpdate = true;	// anche nel frame in cui si chiude, così A/B non arrivano al gioco
+	g_menu.blockUpdate = true;	// also on the frame it closes, so A/B don't reach the game
 	clearPlayerInput();
 
 	updateMenu(pressed, repeated);

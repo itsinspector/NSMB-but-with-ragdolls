@@ -1,28 +1,28 @@
 #include <nsmb.hpp>
 
 /*
-	Niente freeze quando si prende (o si perde) un power-up.
+	No freeze when getting (or losing) a power-up.
 
-	Come funziona nel gioco originale:
-		il bit 0x10 della variabile globale 0x02085ABC vale 1 in giocatore singolo
-		e 0 in multigiocatore (Mario vs Luigi). Tutto il codice del cambio di
-		power-up controlla quel bit:
-			- PlayerBase::freezeStage() ferma il livello solo se il bit è attivo;
-			- updatePowerupGain / updatePowerupState ritornano 1 (= "Mario resta
-			  fermo") solo se il bit è attivo.
-		Per questo in multigiocatore i power-up non bloccano niente.
-		(Stessa idea usata da nsmb-coop: lì il bit viene azzerato per tutto il
-		 livello quando ci sono più giocatori.)
+	How it works in the original game:
+		bit 0x10 of the global variable 0x02085ABC is 1 in single player
+		and 0 in multiplayer (Mario vs Luigi). All of the power-up change code
+		checks that bit:
+			- PlayerBase::freezeStage() only stops the level if the bit is set;
+			- updatePowerupGain / updatePowerupState return 1 (= "Mario stays
+			  still") only if the bit is set.
+		That's why power-ups don't freeze anything in multiplayer.
+		(Same idea used by nsmb-coop: there the bit is cleared for the whole
+		 level when there is more than one player.)
 
-	Questa patch azzera il bit solo durante l'aggiornamento del power-up
-	chiamato da Player::onUpdate, e lo rimette subito dopo. Così il cambio di
-	power-up segue il percorso del multigiocatore, mentre tubi, porte, morte,
-	traguardo e il rimpicciolimento del Mega Fungo nelle transizioni restano
-	come nell'originale.
+	This patch clears the bit only during the power-up update
+	called by Player::onUpdate, and sets it back right after. This way the
+	power-up change follows the multiplayer path, while pipes, doors, death,
+	the goal and the Mega Mushroom shrinking during transitions stay
+	like the original.
 
-	Inoltre durante il cambio di power-up il gioco spegne le particelle
-	(Particle::Handler::disable): qui viene saltato, altrimenti fumo,
-	scintille ecc. resterebbero congelati mentre il livello continua.
+	Also, during a power-up change the game disables particles
+	(Particle::Handler::disable): that is skipped here, otherwise smoke,
+	sparkles etc. would stay frozen while the level keeps going.
 */
 
 namespace NoPowerupFreeze {

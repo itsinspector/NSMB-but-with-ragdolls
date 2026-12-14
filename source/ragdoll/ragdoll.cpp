@@ -2,27 +2,27 @@
 #include <cmath>
 
 /*
-	Ragdoll fisico articolato per Mario/Luigi.
+	Articulated physics ragdoll for Mario/Luigi.
 
-	HOOK USATI (NCPatcher):
-		ncp_hook(0x020FD1D4, 10)  Player::onUpdate          -> rilevamento cadute / bonk / derapata / knockback
-		ncp_hook(0x02104A74, 10)  Player::damage            -> memorizza la posizione del nemico che colpisce
-		ncp_hook(0x02104DC8, 10)  Player::losePowerup       -> knockback quando perde il power-up
-		ncp_hook(0x0212D154, 11)  PlayerModel::render       -> sovrascrive la matrice del corpo e le rotazioni dei joint
+	HOOKS USED (NCPatcher):
+		ncp_hook(0x020FD1D4, 10)  Player::onUpdate          -> detects falls / bonks / skids / knockback
+		ncp_hook(0x02104A74, 10)  Player::damage            -> stores the position of the enemy that hits
+		ncp_hook(0x02104DC8, 10)  Player::losePowerup       -> knockback when losing the power-up
+		ncp_hook(0x0212D154, 11)  PlayerModel::render       -> overrides the body matrix and the joint rotations
 
-	Il ragdoll è un vero main state del giocatore (Player::switchMainState), quindi
-	input e logica di movimento del gioco sono disattivati finché dura.
+	The ragdoll is a real player main state (Player::switchMainState), so the game's
+	input and movement logic are disabled while it lasts.
 
-	SCHELETRO (letto da /player/mario_model.nsbmd e luigi_model.nsbmd, uguale per
-	modello grande e piccolo, nodi in ordine SBC = genitore prima del figlio):
-		 0 mario_all_root          8 spin       (busto)
-		 1 skl_root (bacino)       9 arm_l1     (spalla sx)
-		 2 leg_l1  (anca sx)      10 arm_l2     (gomito sx)
-		 3 leg_l2  (ginocchio sx) 11 wrist_l1   (polso sx)
-		 4 ankle_l1               12 arm_r1     (spalla dx)
-		 5 leg_r1  (anca dx)      13 arm_r2     (gomito dx)
-		 6 leg_r2  (ginocchio dx) 14 wrist_r1   (polso dx)
-		 7 ankle_r1               15 face_1     (collo / attacco della testa)
+	SKELETON (read from /player/mario_model.nsbmd and luigi_model.nsbmd, the same for
+	the big and small model, nodes in SBC order = parent before child):
+		 0 mario_all_root         8 spin       (torso)
+		 1 skl_root (pelvis)      9 arm_l1     (left shoulder)
+		 2 leg_l1  (left hip)    10 arm_l2     (left elbow)
+		 3 leg_l2  (left knee)   11 wrist_l1   (left wrist)
+		 4 ankle_l1              12 arm_r1     (right shoulder)
+		 5 leg_r1  (right hip)   13 arm_r2     (right elbow)
+		 6 leg_r2  (right knee)  14 wrist_r1   (right wrist)
+		 7 ankle_r1              15 face_1     (neck / head attachment)
 */
 
 using namespace Ragdoll;
@@ -30,7 +30,7 @@ using namespace Ragdoll;
 namespace {
 
 // ============================================================================
-//  Scheletro
+//  Skeleton
 // ============================================================================
 
 enum : u8 {
@@ -43,37 +43,37 @@ enum : u8 {
 	N_Face = 15,
 	NodeCount = 16,
 
-	P_Head = 16,			// particella extra: centro della testa
-	ParticleCount = 17		// la particella 0 (all_root) non è simulata
+	P_Head = 16,			// extra particle: center of the head
+	ParticleCount = 17		// particle 0 (all_root) is not simulated
 };
 
 constexpr u8 NoParent = 0xFF;
 constexpr u8 nodeParent[NodeCount] = { NoParent, 0, 1, 2, 3, 1, 5, 6, 1, 8, 9, 10, 8, 12, 13, 8 };
 
-// Joint la cui rotazione è guidata dalla fisica: direzione dalla particella "from" alla "to".
+// Joints whose rotation is driven by the physics: direction from the "from" particle to the "to" particle.
 struct Bone { u8 node, from, to; };
 constexpr Bone bones[] = {
-	{ N_SklRoot, N_SklRoot, N_Spin   },		// 0 bacino
-	{ N_Spin,    N_Spin,    N_Face   },		// 1 busto
-	{ N_Face,    N_Face,    P_Head   },		// 2 testa
-	{ N_LegL1,   N_LegL1,   N_LegL2  },		// 3 coscia sx
-	{ N_LegL2,   N_LegL2,   N_AnkleL },		// 4 stinco sx
-	{ N_LegR1,   N_LegR1,   N_LegR2  },		// 5 coscia dx
-	{ N_LegR2,   N_LegR2,   N_AnkleR },		// 6 stinco dx
-	{ N_ArmL1,   N_ArmL1,   N_ArmL2  },		// 7 braccio sx
-	{ N_ArmL2,   N_ArmL2,   N_WristL },		// 8 avambraccio sx
-	{ N_ArmR1,   N_ArmR1,   N_ArmR2  },		// 9 braccio dx
-	{ N_ArmR2,   N_ArmR2,   N_WristR },		// 10 avambraccio dx
+	{ N_SklRoot, N_SklRoot, N_Spin   },		// 0 pelvis
+	{ N_Spin,    N_Spin,    N_Face   },		// 1 torso
+	{ N_Face,    N_Face,    P_Head   },		// 2 head
+	{ N_LegL1,   N_LegL1,   N_LegL2  },		// 3 left thigh
+	{ N_LegL2,   N_LegL2,   N_AnkleL },		// 4 left shin
+	{ N_LegR1,   N_LegR1,   N_LegR2  },		// 5 right thigh
+	{ N_LegR2,   N_LegR2,   N_AnkleR },		// 6 right shin
+	{ N_ArmL1,   N_ArmL1,   N_ArmL2  },		// 7 left upper arm
+	{ N_ArmL2,   N_ArmL2,   N_WristL },		// 8 left forearm
+	{ N_ArmR1,   N_ArmR1,   N_ArmR2  },		// 9 right upper arm
+	{ N_ArmR2,   N_ArmR2,   N_WristR },		// 10 right forearm
 };
 constexpr u32 BoneCount = sizeof(bones) / sizeof(bones[0]);
 
-// Indice in bones[] per ogni nodo, -1 = il nodo segue il genitore con la rotazione registrata.
+// Index into bones[] for each node, -1 = the node follows its parent with the recorded rotation.
 constexpr s8 nodeBone[NodeCount] = { -1, 0, 3, 4, -1, 5, 6, -1, 1, 7, 8, -1, 9, 10, -1, 2 };
 
-// Vincoli di distanza
+// Distance constraints
 struct Link { u8 a, b; float stiffness; };
 constexpr Link links[] = {
-	// ossa
+	// bones
 	{ N_SklRoot, N_Spin,   BONE_STIFFNESS },
 	{ N_Spin,    N_Face,   BONE_STIFFNESS },
 	{ N_Face,    P_Head,   BONE_STIFFNESS },
@@ -85,27 +85,27 @@ constexpr Link links[] = {
 	{ N_ArmL2,   N_WristL, BONE_STIFFNESS },
 	{ N_ArmR1,   N_ArmR2,  BONE_STIFFNESS },
 	{ N_ArmR2,   N_WristR, BONE_STIFFNESS },
-	// triangolo del bacino
+	// pelvis triangle
 	{ N_SklRoot, N_LegL1,  BONE_STIFFNESS },
 	{ N_SklRoot, N_LegR1,  BONE_STIFFNESS },
 	{ N_LegL1,   N_LegR1,  BONE_STIFFNESS },
-	// triangolo delle spalle
+	// shoulder triangle
 	{ N_Spin,    N_ArmL1,  BONE_STIFFNESS },
 	{ N_Spin,    N_ArmR1,  BONE_STIFFNESS },
 	{ N_ArmL1,   N_ArmR1,  BONE_STIFFNESS },
-	// controventature del tronco
+	// trunk cross-bracing
 	{ N_LegL1,   N_Spin,    TORSO_STIFFNESS },
 	{ N_LegR1,   N_Spin,    TORSO_STIFFNESS },
 	{ N_ArmL1,   N_SklRoot, TORSO_STIFFNESS },
 	{ N_ArmR1,   N_SklRoot, TORSO_STIFFNESS },
-	// collo e testa
+	// neck and head
 	{ N_Face,    N_ArmL1,  NECK_STIFFNESS },
 	{ N_Face,    N_ArmR1,  NECK_STIFFNESS },
 	{ P_Head,    N_Spin,   NECK_SOFT_STIFFNESS },
 };
 constexpr u32 LinkCount = sizeof(links) / sizeof(links[0]);
 
-// Limiti angolari: angolo con segno da (b-a) a (c-b), per Mario rivolto a destra
+// Angle limits: signed angle from (b-a) to (c-b), for Mario facing right
 struct AngleLimit { u8 a, b, c; float minDeg, maxDeg; };
 constexpr AngleLimit angleLimits[] = {
 	{ N_LegL1,  N_LegL2,  N_AnkleL, KNEE_MIN_DEG,  KNEE_MAX_DEG  },
@@ -148,7 +148,7 @@ NTR_INLINE bool isTorsoParticle(u32 i) {
 }
 
 NTR_INLINE bool isUpperBody(u32 i) {
-	return i >= N_Spin;	// busto, braccia, collo, testa
+	return i >= N_Spin;	// torso, arms, neck, head
 }
 
 NTR_INLINE bool isFoot(u32 i) {
@@ -161,8 +161,8 @@ NTR_INLINE bool isLimbEnd(u32 i) {
 }
 
 // ============================================================================
-//  Matematica (float, convenzione a colonne: v' = M * v)
-//  Le matrici NITRO sono a righe (v' = v * M), quindi M_colonne = M_nitro^T.
+//  Math (float, column convention: v' = M * v)
+//  NITRO matrices are row-major (v' = v * M), so M_column = M_nitro^T.
 // ============================================================================
 
 constexpr float Deg2Rad = 3.14159265f / 180.0f;
@@ -226,13 +226,13 @@ M3 fromNitro(const MtxFx33& r) {
 }
 
 // ============================================================================
-//  Virgola fissa (fx32, 1.0 = 4096, 1 px = 4096)
+//  Fixed point (fx32, 1.0 = 4096, 1 px = 4096)
 //
-//  L'ARM9 del DS non ha FPU: ogni operazione float è emulata in software
-//  (decine di cicli per + e *, migliaia per sqrtf/atan2f/sinf/cosf).
-//  Il float resta solo nel codice che gira una volta (buildRef, avvio del ragdoll);
-//  tutto ciò che gira ogni frame usa interi, moltiplicazioni a 64 bit, la
-//  radice/divisione hardware (FX_Sqrt, FX_Div, FX_InvSqrt) e le tabelle del gioco
+//  The DS's ARM9 has no FPU: every float operation is emulated in software
+//  (tens of cycles for + and *, thousands for sqrtf/atan2f/sinf/cosf).
+//  Floats are only left in code that runs once (buildRef, ragdoll start);
+//  everything that runs every frame uses integers, 64-bit multiplies, the
+//  hardware square root/divider (FX_Sqrt, FX_Div, FX_InvSqrt) and the game's tables
 //  (FX_Atan2Idx, FX_SinIdx, FX_CosIdx).
 // ============================================================================
 
@@ -241,7 +241,7 @@ constexpr fx32 FX(float f) {
 }
 
 constexpr fx32 FX_1 = 0x1000;
-constexpr fx32 PX16 = 16 << 12;		// un tile
+constexpr fx32 PX16 = 16 << 12;		// one tile
 
 NTR_INLINE fx32 mulx(fx32 a, fx32 b) {
 	return fx32((s64(a) * s64(b) + 0x800) >> 12);
@@ -263,20 +263,20 @@ NTR_INLINE fx32 clampx(fx32 v, fx32 lo, fx32 hi) {
 	return v < lo ? lo : (v > hi ? hi : v);
 }
 
-// Angolo in gradi -> indice angolare NITRO (65536 = 360°)
+// Angle in degrees -> NITRO angle index (65536 = 360°)
 constexpr s32 degIdx(float deg) {
 	return s32(deg * (65536.0f / 360.0f));
 }
 
-// Normalizza (x, y). Il vettore viene prima riportato fra 1 e 4 px (solo shift)
-// così FX_InvSqrt lavora sempre con la massima precisione.
+// Normalizes (x, y). The vector is first brought between 1 and 4 px (shifts only)
+// so FX_InvSqrt always works at full precision.
 bool normalize2(fx32& x, fx32& y) {
 
 	u32 m = u32(maxx(absx(x), absx(y)));
 	if (m == 0)
 		return false;
 
-	const s32 top = 31 - __builtin_clz(m);	// bit più alto
+	const s32 top = 31 - __builtin_clz(m);	// highest bit
 	if (top < 12) {
 		x <<= (12 - top);
 		y <<= (12 - top);
@@ -319,9 +319,9 @@ void toFx(const M3& f, M3x& o) {
 			o.m[i][j] = f2fx(f.m[i][j]);
 }
 
-// Coefficienti dei vincoli precalcolati dal compilatore
+// Constraint coefficients precomputed by the compiler
 struct LinkCoef { fx32 ka, kb; };
-struct AngleCoef { s32 lo[2], hi[2]; fx32 shareA, shareC; };	// [0] = guarda a destra, [1] = a sinistra
+struct AngleCoef { s32 lo[2], hi[2]; fx32 shareA, shareC; };	// [0] = facing right, [1] = facing left
 
 struct CoefTable {
 
@@ -342,7 +342,7 @@ struct CoefTable {
 			const s32 hi = degIdx(angleLimits[i].maxDeg);
 			angle[i].lo[0] = lo;
 			angle[i].hi[0] = hi;
-			angle[i].lo[1] = -hi;	// specchiato
+			angle[i].lo[1] = -hi;	// mirrored
 			angle[i].hi[1] = -lo;
 			const float wa = 1.0f / particleMass[angleLimits[i].a];
 			const float wc = 1.0f / particleMass[angleLimits[i].c];
@@ -356,7 +356,7 @@ struct CoefTable {
 
 constexpr CoefTable coef;
 
-// Costanti della simulazione per sotto-passo
+// Simulation constants per sub-step
 constexpr fx32 kGravity          = FX(GRAVITY / float(SUBSTEPS * SUBSTEPS));
 constexpr fx32 kDrag             = FX(1.0f - AIR_DRAG / float(SUBSTEPS));
 constexpr fx32 kMaxSub           = FX(MAX_SPEED / float(SUBSTEPS));
@@ -370,59 +370,59 @@ constexpr fx32 kWallRestitution  = FX(WALL_RESTITUTION);
 constexpr fx32 kBounceMin        = FX(BOUNCE_MIN_SPEED);
 
 // ============================================================================
-//  Stato
+//  State
 // ============================================================================
 
-// Dati di riferimento di un modello del corpo (0 = grande, 1 = piccolo)
+// Reference data of a body model (0 = big, 1 = small)
 struct ModelRef {
-	bool captured;							// matrice di rendering catturata nel frame registrato
-	bool valid;								// posa di riferimento costruita
-	MtxFx43 renderMtx;						// matrice del corpo usata dal gioco al momento della registrazione
-	float scaleX;							// scala passata a PlayerModel::render
-	M3 A;									// rotazione modello -> mondo (senza scala)
-	float k;								// unità modello -> pixel
-	M3 M0[NodeCount];						// orientamento di riferimento di ogni nodo (spazio modello)
-	float P0[NodeCount][3];					// posizione di riferimento di ogni nodo (spazio modello)
-	float W0[ParticleCount][2];				// posizione di riferimento delle particelle relativa all'origine del modello (px)
-	float refDir[BoneCount][2];				// direzione 2D di riferimento di ogni osso guidato
-	float restLen[LinkCount];				// lunghezze a riposo dei vincoli
-	float size;								// fattore di taglia rispetto a Mario grande
-	NNSG3dJntAnmResult rec[NodeCount];		// buffer joint usato da NNS al posto dell'animazione
-	NNSG3dJntAnmResult* savedRec;			// valore originale di renderObj.recJntAnm
+	bool captured;							// render matrix captured in the recorded frame
+	bool valid;								// reference pose built
+	MtxFx43 renderMtx;						// body matrix used by the game at recording time
+	float scaleX;							// scale passed to PlayerModel::render
+	M3 A;									// model -> world rotation (without scale)
+	float k;								// model units -> pixels
+	M3 M0[NodeCount];						// reference orientation of each node (model space)
+	float P0[NodeCount][3];					// reference position of each node (model space)
+	float W0[ParticleCount][2];				// reference particle positions relative to the model origin (px)
+	float refDir[BoneCount][2];				// 2D reference direction of each driven bone
+	float restLen[LinkCount];				// rest lengths of the constraints
+	float size;								// size factor relative to big Mario
+	NNSG3dJntAnmResult rec[NodeCount];		// joint buffer used by NNS instead of the animation
+	NNSG3dJntAnmResult* savedRec;			// original value of renderObj.recJntAnm
 
-	// --- versioni in virgola fissa usate ogni frame ---
+	// --- fixed-point versions used every frame ---
 	M3x M0x[NodeCount];						// M0
-	M3x Lrec[NodeCount];					// rotazione locale registrata (M0[genitore]^T * M0[n]) dei nodi non guidati
+	M3x Lrec[NodeCount];					// recorded local rotation (M0[parent]^T * M0[n]) of the non-driven nodes
 	M3x ATA, KA, K2A;						// A^T Rz A = ATA + sin * KA + (1 - cos) * K2A
 	fx32 W0x[ParticleCount][2];
 	fx32 refDirX[BoneCount][2];
-	fx32 radius[ParticleCount];				// raggi di collisione già scalati
-	fx32 restX[LinkCount];					// lunghezze a riposo
-	s32 invRest2[LinkCount];				// 2^24 / lunghezza^2 (px)
-	fx32 pelvisOffset;						// bacino -> piedi del giocatore
+	fx32 radius[ParticleCount];				// collision radii, already scaled
+	fx32 restX[LinkCount];					// rest lengths
+	s32 invRest2[LinkCount];				// 2^24 / length^2 (px)
+	fx32 pelvisOffset;						// pelvis -> player's feet
 };
 
 struct RagParticle {
-	fx32 x, y;			// posizione (px, fx32)
-	fx32 px, py;		// posizione al sotto-passo precedente
-	fx32 vxPre, vyPre;	// velocità prima di vincoli e collisioni (px / sotto-passo)
-	fx32 nx, ny;		// spinta di collisione accumulata nel sotto-passo
+	fx32 x, y;			// position (px, fx32)
+	fx32 px, py;		// position at the previous sub-step
+	fx32 vxPre, vyPre;	// velocity before constraints and collisions (px / sub-step)
+	fx32 nx, ny;		// collision push accumulated during the sub-step
 	bool contact;
 };
 
 struct PlayerRagdoll {
 	Player* player;
-	bool active;			// main state ragdoll attivo e buffer installati
-	bool simulating;		// posa registrata e particelle inizializzate
-	bool physicsValid;		// le particelle contengono uno stato valido (per riprendere dopo un danno)
-	bool resume;			// il prossimo ingresso nel main state riprende la simulazione esistente
+	bool active;			// ragdoll main state active and buffers installed
+	bool simulating;		// pose recorded and particles initialized
+	bool physicsValid;		// the particles hold a valid state (to resume after taking damage)
+	bool resume;			// the next entry into the main state resumes the existing simulation
 	Reason reason;
 	float impactSpeed;
-	float fallApexY;		// punto più alto della caduta (px), per il danno all'atterraggio
-	bool awaitingLanding;	// caduta in ragdoll: la prossima toccata a terra è la "botta"
+	float fallApexY;		// highest point of the fall (px), for the landing damage
+	bool awaitingLanding;	// ragdoll fall: the next ground contact is the "thud"
 	float baseVX, baseVY;
-	s32 facing;				// +1 destra, -1 sinistra
-	s32 dir;				// direzione della spinta
+	s32 facing;				// +1 right, -1 left
+	s32 dir;				// direction of the push
 	u16 frames;
 	u16 waitFrames;
 	u16 settleFrames;
@@ -431,7 +431,7 @@ struct PlayerRagdoll {
 	u16 floorMemory;
 	u8 bounceCount;
 	u8 bounceCooldown;
-	// risultati dell'ultimo frame (px/frame, fx32)
+	// results of the last frame (px/frame, fx32)
 	fx32 floorImpact;
 	fx32 torsoFloorImpact;
 	fx32 torsoWallImpact;
@@ -461,12 +461,12 @@ u32 g_initMagic;
 PlayerRagdoll g_rag[2];
 PlayerTracker g_trk[2];
 bool g_selfDamage;
-fx32 g_damageImpact;	// velocità d'impatto (px/frame) equivalente a FALL_DAMAGE_HEIGHT
+fx32 g_damageImpact;	// impact speed (px/frame) equivalent to FALL_DAMAGE_HEIGHT
 
 float fallSpeedForHeight(float tiles);
 
 // ============================================================================
-//  Utilità giocatore
+//  Player utilities
 // ============================================================================
 
 void resetPlayer(u32 pid, Player* player) {
@@ -576,21 +576,21 @@ void playSFX(Player* self, s32 sfx) {
 		SND::playSFXUnique(sfx, &self->position);
 }
 
-// Voce del personaggio giusto (Mario o Luigi)
+// Voice of the right character (Mario or Luigi)
 void playVoice(Player* self, s32 mario, s32 luigi) {
 	playSFX(self, self->characterID == 1 ? luigi : mario);
 }
 
 // ============================================================================
-//  Collisione con i tile
+//  Tile collision
 // ============================================================================
 
 enum TileKind : u8 {
 	TK_Empty,
 	TK_Solid,
-	TK_Semi,			// semisolido (solo dall'alto)
+	TK_Semi,			// semisolid (only from above)
 	TK_Slope,
-	TK_SemiSlope,		// pendenza semisolida
+	TK_SemiSlope,		// semisolid slope
 	TK_CeilSlope
 };
 
@@ -602,8 +602,8 @@ struct TileEntry {
 	u8 kind, slope;
 };
 
-// Cache a indirizzamento diretto: 16 x 8 tile attorno al ragdoll senza collisioni.
-// Svuotata a ogni frame (i blocchi possono rompersi).
+// Direct-mapped cache: 16 x 8 tiles around the ragdoll with no collisions.
+// Cleared every frame (blocks can break).
 constexpr u32 TileCacheW = 16;
 constexpr u32 TileCacheH = 8;
 constexpr u32 TileCacheSize = TileCacheW * TileCacheH;
@@ -645,15 +645,15 @@ void classifyTile(u32 t, u8& kind, u8& slope) {
 
 }
 
-// tx = colonna, ty = riga verso il basso (y del mondo = -ty*16 al bordo superiore)
+// tx = column, ty = row going down (world y = -ty*16 at the top edge)
 NTR_INLINE const TileEntry& tileAt(s32 tx, s32 ty) {
 
 	static const TileEntry solidEdge = { 0, 0, TK_Solid, 0 };
 	static const TileEntry emptyTop = { 0, 0, TK_Empty, 0 };
 
-	if (tx < 0)			// bordo sinistro del livello
+	if (tx < 0)			// left edge of the level
 		return solidEdge;
-	if (ty < 0)			// sopra il livello
+	if (ty < 0)			// above the level
 		return emptyTop;
 
 	TileEntry& e = g_tileCache[(u32(tx) & (TileCacheW - 1)) | ((u32(ty) & (TileCacheH - 1)) * TileCacheW)];
@@ -672,7 +672,7 @@ NTR_INLINE bool tileSolid(s32 tx, s32 ty) {
 	return tileAt(tx, ty).kind == TK_Solid;
 }
 
-// Normale (verso l'alto) di una pendenza con gradiente g: (-g, 1) / sqrt(1 + g^2)
+// Upward normal of a slope with gradient g: (-g, 1) / sqrt(1 + g^2)
 struct SlopeNormal { fx32 nx, ny; };
 constexpr SlopeNormal SN_Flat   = { 0,                 FX_1 };
 constexpr SlopeNormal SN_Up1    = { FX(-0.70710678f),  FX(0.70710678f) };
@@ -684,8 +684,8 @@ constexpr SlopeNormal SN_Down2  = { FX( 0.89442719f),  FX(0.44721360f) };
 constexpr SlopeNormal SN_Up025  = { FX(-0.24253563f),  FX(0.97014250f) };
 constexpr SlopeNormal SN_Down025= { FX( 0.24253563f),  FX(0.97014250f) };
 
-// Altezza della superficie di una pendenza dal fondo del tile (0..16 px), u = x nel tile (0..16 px), in fx32.
-// Ritorna anche la normale della superficie in quel punto.
+// Height of a slope surface from the bottom of the tile (0..16 px), u = x inside the tile (0..16 px), in fx32.
+// Also returns the surface normal at that point.
 fx32 slopeSurface(u8 type, fx32 u, SlopeNormal& n) {
 
 	constexpr fx32 H = PX16 / 2;	// 8 px
@@ -697,10 +697,10 @@ fx32 slopeSurface(u8 type, fx32 u, SlopeNormal& n) {
 	case 3:  n = SN_Up05;   return H + (u >> 1);				// Up2x1Part2
 	case 4:  n = SN_Down05; return PX16 - (u >> 1);				// Down2x1Part1
 	case 5:  n = SN_Down05; return H - (u >> 1);				// Down2x1Part2
-	case 6:  n = u >= H ? SN_Up2 : SN_Flat;   return clampx(2 * u - PX16, 0, PX16);	// Up1x2Part1   (tile superiore)
-	case 7:  n = u <= H ? SN_Up2 : SN_Flat;   return clampx(2 * u, 0, PX16);			// Up1x2Part2   (tile inferiore)
-	case 8:  n = u <= H ? SN_Down2 : SN_Flat; return clampx(PX16 - 2 * u, 0, PX16);	// Down1x2Part1 (tile superiore)
-	case 9:  n = u >= H ? SN_Down2 : SN_Flat; return clampx(2 * PX16 - 2 * u, 0, PX16);	// Down1x2Part2 (tile inferiore)
+	case 6:  n = u >= H ? SN_Up2 : SN_Flat;   return clampx(2 * u - PX16, 0, PX16);	// Up1x2Part1   (upper tile)
+	case 7:  n = u <= H ? SN_Up2 : SN_Flat;   return clampx(2 * u, 0, PX16);			// Up1x2Part2   (lower tile)
+	case 8:  n = u <= H ? SN_Down2 : SN_Flat; return clampx(PX16 - 2 * u, 0, PX16);	// Down1x2Part1 (upper tile)
+	case 9:  n = u >= H ? SN_Down2 : SN_Flat; return clampx(2 * PX16 - 2 * u, 0, PX16);	// Down1x2Part2 (lower tile)
 	case 11: case 12: case 13: case 14:							// Up4x1Part1-4
 		n = SN_Up025;
 		return fx32(type - 11) * (PX16 / 4) + (u >> 2);
@@ -714,7 +714,7 @@ fx32 slopeSurface(u8 type, fx32 u, SlopeNormal& n) {
 
 }
 
-// Proietta una particella fuori dai tile solidi. Ritorna true se c'è stato contatto.
+// Pushes a particle out of solid tiles. Returns true if there was contact.
 bool projectParticle(RagParticle& q, fx32 r) {
 
 	constexpr fx32 SemiTolerance = FX(0.75f);
@@ -725,7 +725,7 @@ bool projectParticle(RagParticle& q, fx32 r) {
 
 	for (u32 pass = 0; pass < 2; pass++) {
 
-		// floor(v / 16 px) = shift aritmetico
+		// floor(v / 16 px) = arithmetic shift
 		const s32 tx0 = (q.x - r) >> 16;
 		const s32 tx1 = (q.x + r) >> 16;
 		const s32 ty0 = (-(q.y + r)) >> 16;
@@ -755,14 +755,14 @@ bool projectParticle(RagParticle& q, fx32 r) {
 					if (q.x + r <= left || q.x - r >= right || q.y + r <= bottom || q.y - r >= top)
 						break;
 
-					// Spinge verso la faccia esposta più vicina (le facce interne tra due tile pieni sono ignorate)
+					// Push towards the nearest exposed face (inner faces between two solid tiles are ignored)
 					fx32 best = 0x7FFFFFFF;
 					if (!tileSolid(tx, ty - 1)) { fx32 pen = top - (q.y - r);    if (pen < best) { best = pen; dx = 0; dy = pen; } }
 					if (!tileSolid(tx, ty + 1)) { fx32 pen = (q.y + r) - bottom; if (pen < best) { best = pen; dx = 0; dy = -pen; } }
 					if (!tileSolid(tx - 1, ty)) { fx32 pen = (q.x + r) - left;   if (pen < best) { best = pen; dx = -pen; dy = 0; } }
 					if (!tileSolid(tx + 1, ty)) { fx32 pen = right - (q.x - r);  if (pen < best) { best = pen; dx = pen; dy = 0; } }
 					if (best == 0x7FFFFFFF)
-						dy = top - (q.y - r);	// completamente dentro: verso l'alto
+						dy = top - (q.y - r);	// fully inside: push up
 					break;
 
 				}
@@ -783,7 +783,7 @@ bool projectParticle(RagParticle& q, fx32 r) {
 					SlopeNormal n;
 					const fx32 s = bottom + slopeSurface(tile.slope, clampx(q.x - left, 0, UMax), n);
 
-					const fx32 dist = mulx(q.y - s, n.ny);	// distanza con segno dalla superficie
+					const fx32 dist = mulx(q.y - s, n.ny);	// signed distance from the surface
 					if (dist >= r || q.y < bottom - r)
 						break;
 
@@ -791,7 +791,7 @@ bool projectParticle(RagParticle& q, fx32 r) {
 						SlopeNormal np;
 						const fx32 sp = bottom + slopeSurface(tile.slope, clampx(q.px - left, 0, UMax), np);
 						if (mulx(q.py - sp, n.ny) < r - OnePx)
-							break;	// arrivava da sotto: passa attraverso
+							break;	// it came from below: pass through
 					}
 
 					const fx32 push = r - dist;
@@ -803,7 +803,7 @@ bool projectParticle(RagParticle& q, fx32 r) {
 
 				case TK_CeilSlope: {
 
-					// superficie capovolta: altezza = 16 - h, normale verso il basso (-g, -1) / sqrt(1 + g^2)
+					// upside-down surface: height = 16 - h, downward normal (-g, -1) / sqrt(1 + g^2)
 					SlopeNormal n;
 					const fx32 s = bottom + PX16 - slopeSurface(tile.slope, clampx(q.x - left, 0, UMax), n);
 
@@ -847,7 +847,7 @@ bool projectParticle(RagParticle& q, fx32 r) {
 }
 
 // ============================================================================
-//  Posa di riferimento
+//  Reference pose
 // ============================================================================
 
 void buildRef(ModelRef& ref) {
@@ -863,7 +863,7 @@ void buildRef(ModelRef& ref) {
 	if (sm < 1e-4f)
 		sm = 1.0f;
 
-	// colonna i di A = riga i della matrice NITRO
+	// column i of A = row i of the NITRO matrix
 	for (u32 i = 0; i < 3; i++)
 		for (u32 j = 0; j < 3; j++)
 			ref.A.m[j][i] = row[i][j] / sm;
@@ -871,7 +871,7 @@ void buildRef(ModelRef& ref) {
 	float scale = ref.scaleX > 1e-4f ? ref.scaleX : 1.0f;
 	ref.k = FORCE_MODEL_SCALE > 0.0f ? FORCE_MODEL_SCALE : sm * scale;
 
-	// Cinematica diretta della posa registrata
+	// Forward kinematics of the recorded pose
 	for (u32 n = 0; n < NodeCount; n++) {
 
 		const NNSG3dJntAnmResult& res = ref.rec[n];
@@ -902,7 +902,7 @@ void buildRef(ModelRef& ref) {
 
 	}
 
-	// Posizioni nel mondo relative all'origine del modello (px)
+	// World positions relative to the model origin (px)
 	for (u32 n = 1; n < NodeCount; n++) {
 		float w[3];
 		mulVec(ref.A, ref.P0[n], w);
@@ -943,7 +943,7 @@ void buildRef(ModelRef& ref) {
 		ref.restLen[i] = maxf(sqrtf(dx * dx + dy * dy), 0.5f);
 	}
 
-	// --- Versioni in virgola fissa per la simulazione e il rendering ---
+	// --- Fixed-point versions for simulation and rendering ---
 
 	for (u32 n = 0; n < NodeCount; n++) {
 		toFx(ref.M0[n], ref.M0x[n]);
@@ -952,7 +952,7 @@ void buildRef(ModelRef& ref) {
 			toFx(mulTA(ref.M0[p], ref.M0[n]), ref.Lrec[n]);
 	}
 
-	// Rotazione attorno all'asse della telecamera (z del mondo) portata nello spazio del modello:
+	// Rotation around the camera axis (world z) brought into model space:
 	// A^T Rz A = A^T A + sin * A^T K A + (1 - cos) * A^T K^2 A
 	M3 K = {};
 	K.m[0][1] = -1.0f;
@@ -986,7 +986,7 @@ void buildRef(ModelRef& ref) {
 
 }
 
-// Costruisce i riferimenti dei modelli la cui posa è appena stata registrata
+// Builds the references of the models whose pose was just recorded
 void updateRefs(PlayerRagdoll& r) {
 
 	for (u32 i = 0; i < 2; i++) {
@@ -1000,7 +1000,7 @@ void updateRefs(PlayerRagdoll& r) {
 			continue;
 
 		if (body->renderObj.flag & NNS_G3D_RENDEROBJ_FLAG_RECORD)
-			continue;	// non ancora disegnato
+			continue;	// not drawn yet
 
 		buildRef(ref);
 
@@ -1052,10 +1052,10 @@ void removeBuffers(PlayerRagdoll& r) {
 }
 
 // ============================================================================
-//  Simulazione
+//  Simulation
 // ============================================================================
 
-// Le funzioni con argomenti float sono chiamate solo agli eventi (avvio, botta, knockback)
+// Functions with float arguments are only called on events (start, thud, knockback)
 void setVelocity(RagParticle& q, float vx, float vy) {
 	q.px = q.x - f2fx(vx / float(SUBSTEPS));
 	q.py = q.y - f2fx(vy / float(SUBSTEPS));
@@ -1068,7 +1068,7 @@ void addVelocity(RagParticle& q, float vx, float vy) {
 
 void initParticles(PlayerRagdoll& r, const ModelRef& ref) {
 
-	// origine del modello nel mondo = traslazione della matrice di rendering
+	// model origin in the world = translation of the render matrix
 	const fx32 ox = ref.renderMtx.m[3][0];
 	const fx32 oy = ref.renderMtx.m[3][1];
 
@@ -1099,7 +1099,7 @@ void initParticles(PlayerRagdoll& r, const ModelRef& ref) {
 		case Reason::MidAirFall:
 			setVelocity(q, r.baseVX, -r.impactSpeed);
 			if (i == N_ArmL2 || i == N_WristL || i == N_ArmR2 || i == N_WristR)
-				addVelocity(q, 0.0f, FALL_FLAIL_SPEED);	// braccia che si agitano
+				addVelocity(q, 0.0f, FALL_FLAIL_SPEED);	// flailing arms
 			break;
 
 		case Reason::WallBonk:
@@ -1111,7 +1111,7 @@ void initParticles(PlayerRagdoll& r, const ModelRef& ref) {
 			break;
 
 		case Reason::SkidFall:
-			// d = direzione in cui scivola, l'inerzia è conservata
+			// d = sliding direction, inertia is preserved
 			if (isFoot(i))
 				addVelocity(q, d * SKID_FEET_KICK, 0.6f);
 			if (isUpperBody(i))
@@ -1132,9 +1132,9 @@ void initParticles(PlayerRagdoll& r, const ModelRef& ref) {
 
 void solveDistance(PlayerRagdoll& r, const ModelRef& ref) {
 
-	// (d / riposo)^2 entro questo intervallo -> approssimazione di Newton senza radice né divisione
-	constexpr fx32 NewtonMin = FX(0.64f);	// d = 0.8 * riposo
-	constexpr fx32 NewtonMax = FX(1.5625f);	// d = 1.25 * riposo
+	// (d / rest)^2 within this range -> Newton approximation with no square root or division
+	constexpr fx32 NewtonMin = FX(0.64f);	// d = 0.8 * rest
+	constexpr fx32 NewtonMax = FX(1.5625f);	// d = 1.25 * rest
 	constexpr fx32 Huge = FX(256.0f);
 	constexpr fx32 OneHalf = FX(1.5f);
 
@@ -1146,23 +1146,23 @@ void solveDistance(PlayerRagdoll& r, const ModelRef& ref) {
 		const fx32 dx = b.x - a.x;
 		const fx32 dy = b.y - a.y;
 
-		fx32 ratio;	// riposo / d
+		fx32 ratio;	// rest / d
 		if (absx(dx) >= Huge || absx(dy) >= Huge) {
-			// particelle lontanissime: calcolo esatto a precisione ridotta (evita l'overflow di d^2)
+			// very distant particles: exact computation at reduced precision (avoids d^2 overflow)
 			const fx32 d = FX_Sqrt(mulx(dx >> 4, dx >> 4) + mulx(dy >> 4, dy >> 4)) << 4;
 			ratio = FX_Div(ref.restX[i], d);
 		} else {
 			const fx32 d2 = mulx(dx, dx) + mulx(dy, dy);
 			if (d2 <= 0)
 				continue;
-			const fx32 t = fx32((s64(d2) * ref.invRest2[i]) >> 24);	// (d / riposo)^2
+			const fx32 t = fx32((s64(d2) * ref.invRest2[i]) >> 24);	// (d / rest)^2
 			if (t >= NewtonMin && t <= NewtonMax)
 				ratio = OneHalf - (t >> 1);		// 1/sqrt(t) ~= 1.5 - t/2
 			else
 				ratio = FX_Div(ref.restX[i], FX_Sqrt(d2));
 		}
 
-		const fx32 corr = FX_1 - ratio;		// (d - riposo) / d
+		const fx32 corr = FX_1 - ratio;		// (d - rest) / d
 		const fx32 cx = mulx(dx, corr);
 		const fx32 cy = mulx(dy, corr);
 		const LinkCoef& k = coef.link[i];
@@ -1241,7 +1241,7 @@ void collisionResponse(PlayerRagdoll& r, u32 i) {
 	if (!normalize2(nx, ny))
 		return;
 
-	const fx32 vpn = mulx(q.vxPre, nx) + mulx(q.vyPre, ny);	// velocità d'impatto (negativa = verso la superficie)
+	const fx32 vpn = mulx(q.vxPre, nx) + mulx(q.vyPre, ny);	// impact speed (negative = towards the surface)
 	fx32 vx = q.x - q.px;
 	fx32 vy = q.y - q.py;
 	const fx32 vn = mulx(vx, nx) + mulx(vy, ny);
@@ -1253,7 +1253,7 @@ void collisionResponse(PlayerRagdoll& r, u32 i) {
 	const bool wall = !floor && ny > -FloorNY;
 
 	if (flat && (FLAT_GROUND_NO_SLIDE || s64(tx) * tx + s64(ty) * ty < kStaticSpeed2)) {
-		// terreno piano: nessuno scivolamento, solo le pendenze fanno scivolare
+		// flat ground: no sliding, only slopes make it slide
 		tx = 0;
 		ty = 0;
 	} else {
@@ -1278,14 +1278,14 @@ void collisionResponse(PlayerRagdoll& r, u32 i) {
 			r.maxImpact = impact;
 
 		if (floor) {
-			// impatto sul pavimento di qualsiasi parte (i piedi che arrivano a terra a tutta velocità contano)
+			// floor impact of any part (feet hitting the ground at full speed count too)
 			if (impact > r.floorImpact)
 				r.floorImpact = impact;
 			if ((i == N_SklRoot || i == N_Spin) && impact > r.torsoFloorImpact)
 				r.torsoFloorImpact = impact;
 		}
 
-		// muro / gradino preso con il busto o la testa
+		// wall / step hit with the torso or the head
 		if (wall && isTorsoParticle(i) && impact > r.torsoWallImpact)
 			r.torsoWallImpact = impact;
 
@@ -1308,14 +1308,14 @@ void simulate(PlayerRagdoll& r, const ModelRef& ref) {
 
 	for (int s = 0; s < SUBSTEPS; s++) {
 
-		// Integrazione di Verlet
+		// Verlet integration
 		for (u32 i = 1; i < ParticleCount; i++) {
 
 			RagParticle& q = r.p[i];
 			fx32 vx = mulx(q.x - q.px, kDrag);
 			fx32 vy = mulx(q.y - q.py, kDrag);
 
-			// |v|_1 >= |v|_2: la radice serve solo quando la particella è davvero veloce
+			// |v|_1 >= |v|_2: the square root is only needed when the particle is really fast
 			if (absx(vx) + absx(vy) > kMaxSub) {
 				const fx32 len = FX_Sqrt(mulx(vx, vx) + mulx(vy, vy));
 				if (len > kMaxSub) {
@@ -1337,7 +1337,7 @@ void simulate(PlayerRagdoll& r, const ModelRef& ref) {
 
 		}
 
-		// Vincoli
+		// Constraints
 		for (int it = 0; it < ITERATIONS; it++) {
 
 			solveDistance(r, ref);
@@ -1349,7 +1349,7 @@ void simulate(PlayerRagdoll& r, const ModelRef& ref) {
 
 		}
 
-		// Attrito e rimbalzo
+		// Friction and bounce
 		for (u32 i = 1; i < ParticleCount; i++)
 			collisionResponse(r, i);
 
@@ -1357,7 +1357,7 @@ void simulate(PlayerRagdoll& r, const ModelRef& ref) {
 
 }
 
-// Velocità media delle particelle (px/frame, fx32). |v| ~= max + 3/8 min (errore < 7%)
+// Average particle speed (px/frame, fx32). |v| ~= max + 3/8 min (error < 7%)
 fx32 averageSpeed(const PlayerRagdoll& r) {
 	fx32 sum = 0;
 	for (u32 i = 1; i < ParticleCount; i++) {
@@ -1368,16 +1368,16 @@ fx32 averageSpeed(const PlayerRagdoll& r) {
 	return sum * SUBSTEPS / fx32(ParticleCount - 1);
 }
 
-// Rimbalzo del corpo intero: tutte le particelle ripartono verso l'alto
+// Whole-body bounce: every particle is launched back up
 void bodyBounce(PlayerRagdoll& r) {
 
 	constexpr fx32 Factor = FX(BODY_BOUNCE_FACTOR);
 	constexpr fx32 MaxUp = FX(BODY_BOUNCE_MAX_SPEED);
 	constexpr fx32 Spin = FX(BODY_BOUNCE_SPIN / float(SUBSTEPS));
 
-	const fx32 up = minx(mulx(r.torsoFloorImpact, Factor), MaxUp) / SUBSTEPS;	// px / sotto-passo
+	const fx32 up = minx(mulx(r.torsoFloorImpact, Factor), MaxUp) / SUBSTEPS;	// px / sub-step
 
-	// rotola nel verso in cui si sta muovendo
+	// roll in the direction it is moving
 	const fx32 pelvisVX = r.p[N_SklRoot].x - r.p[N_SklRoot].px;
 	const fx32 spinDir = pelvisVX > FX(0.05f) ? 1 : (pelvisVX < -FX(0.05f) ? -1 : r.facing);
 
@@ -1397,7 +1397,7 @@ void bodyBounce(PlayerRagdoll& r) {
 }
 
 // ============================================================================
-//  Override dei joint
+//  Joint override
 // ============================================================================
 
 void applyPose(PlayerRagdoll& r, ModelRef& ref, MtxFx43* mtx) {
@@ -1411,7 +1411,7 @@ void applyPose(PlayerRagdoll& r, ModelRef& ref, MtxFx43* mtx) {
 		const s8 b = nodeBone[n];
 
 		if (b < 0) {
-			// segue il genitore con la rotazione locale registrata
+			// follows the parent with the recorded local rotation
 			cur[n] = mulx3(cur[parent], ref.Lrec[n]);
 			continue;
 		}
@@ -1426,7 +1426,7 @@ void applyPose(PlayerRagdoll& r, ModelRef& ref, MtxFx43* mtx) {
 			s = mulx(ref.refDirX[b][0], dy) - mulx(ref.refDirX[b][1], dx);
 		}
 
-		// Rotazione attorno all'asse della telecamera nel mondo, riportata nello spazio del modello
+		// Rotation around the camera axis in the world, brought back into model space
 		const fx32 omc = FX_1 - c;
 		M3x B;
 		for (u32 i = 0; i < 3; i++)
@@ -1437,7 +1437,7 @@ void applyPose(PlayerRagdoll& r, ModelRef& ref, MtxFx43* mtx) {
 
 		const M3x local = mulTAx(cur[parent], cur[n]);
 
-		// NITRO usa la convenzione a righe: rot = local^T
+		// NITRO uses the row convention: rot = local^T
 		NNSG3dJntAnmResult& res = ref.rec[n];
 		for (u32 i = 0; i < 3; i++)
 			for (u32 j = 0; j < 3; j++)
@@ -1452,8 +1452,8 @@ void applyPose(PlayerRagdoll& r, ModelRef& ref, MtxFx43* mtx) {
 
 	}
 
-	// Rotazione del corpo congelata a quella del momento della registrazione,
-	// traslazione tale che il bacino del modello coincida con la particella del bacino.
+	// Body rotation frozen to the one at recording time,
+	// translation chosen so the model's pelvis matches the pelvis particle.
 	for (u32 i = 0; i < 3; i++)
 		for (u32 j = 0; j < 3; j++)
 			mtx->m[i][j] = ref.renderMtx.m[i][j];
@@ -1507,7 +1507,7 @@ void onEnter(Player* self) {
 	r.waitFrames = 0;
 	r.settleFrames = 0;
 	r.damageCooldown = 0;
-	r.thudCooldown = THUD_SFX_COOLDOWN;	// il suono d'inizio è già partito
+	r.thudCooldown = THUD_SFX_COOLDOWN;	// the start sound has already played
 	r.floorMemory = 0;
 	r.bounceCount = 0;
 	r.bounceCooldown = 0;
@@ -1580,11 +1580,11 @@ void onStep(Player* self) {
 
 	bool hurt = false;
 
-	// Rimbalzo del corpo intero (deciso prima della botta, così non viene schiacciato a terra)
+	// Whole-body bounce (decided before the thud, so it doesn't get squashed onto the ground)
 	const bool bounce = ENABLE_BODY_BOUNCE && r.bounceCount < BODY_BOUNCE_MAX_COUNT && !r.bounceCooldown &&
 		r.torsoFloorImpact >= FX(BODY_BOUNCE_MIN_SPEED);
 
-	// Botta all'atterraggio dopo una caduta in ragdoll
+	// Thud on landing after a ragdoll fall
 	bool landedNow = false;
 	if (r.awaitingLanding && r.anyFloorContact && r.floorImpact >= FX(LANDING_MIN_IMPACT)) {
 
@@ -1597,7 +1597,7 @@ void onStep(Player* self) {
 		if (LANDING_SHAKE)
 			ViewShaker::start(LANDING_SHAKE_TYPE, self->viewID, self->playerID);
 
-		// busto e testa si schiacciano a terra (se non rimbalza)
+		// torso and head squash onto the ground (if not bouncing)
 		if (!bounce)
 			for (u32 i = 1; i < ParticleCount; i++)
 				if (isTorsoParticle(i) || isUpperBody(i))
@@ -1615,13 +1615,13 @@ void onStep(Player* self) {
 		r.bounceCooldown = BODY_BOUNCE_COOLDOWN;
 	}
 
-	// Tonfi
+	// Thuds
 	if (!landedNow && r.maxImpact >= FX(THUD_SFX_SPEED) && !r.thudCooldown) {
 		r.thudCooldown = THUD_SFX_COOLDOWN;
 		playSFX(self, r.maxImpact >= FX(THUD_SFX_SPEED * 2.0f) ? SFX_THUD_BIG : SFX_THUD_SMALL);
 	}
 
-	// Danni da impatto
+	// Impact damage
 	if (r.anyFloorContact)
 		r.floorMemory = SLIDE_CONTACT_MEMORY;
 	else if (r.floorMemory)
@@ -1633,7 +1633,7 @@ void onStep(Player* self) {
 	if (ENABLE_SLIDE_CRASH && r.frames > DAMAGE_GRACE_FRAMES && r.floorMemory && r.torsoWallImpact >= FX(SLIDE_CRASH_SPEED))
 		hurt = true;
 
-	// Il giocatore segue il bacino (telecamera, collisioni con i nemici, caduta nei burroni)
+	// The player follows the pelvis (camera, enemy collisions, falling into pits)
 	self->position.x = r.p[N_SklRoot].x;
 	self->position.y = r.p[N_SklRoot].y - ref.pelvisOffset;
 	self->velocity.x = 0;
@@ -1647,7 +1647,7 @@ void onStep(Player* self) {
 			return;
 	}
 
-	// Fine del ragdoll
+	// End of the ragdoll
 	if (averageSpeed(r) < FX(SETTLE_SPEED) && r.anyFloorContact)
 		r.settleFrames++;
 	else
@@ -1684,10 +1684,10 @@ void inflictDamage(Player* self) {
 		return;
 
 	g_selfDamage = true;
-	self->dealDamage(*self, 0, 0, PlayerDamageType::Hit);	// perde il power-up, o la vita se piccolo
+	self->dealDamage(*self, 0, 0, PlayerDamageType::Hit);	// loses the power-up, or a life if small
 	g_selfDamage = false;
 
-	// Il danno può aver cambiato main state: se è ancora vivo riprende il ragdoll dov'era
+	// The damage may have changed the main state: if still alive, resume the ragdoll where it was
 	if (!self->defeatedFlag && inDefaultTransition(self) && self->mainState != ragdollStateFn()) {
 		PlayerRagdoll& r = g_rag[playerIndex(self)];
 		r.resume = true;
@@ -1697,7 +1697,7 @@ void inflictDamage(Player* self) {
 }
 
 // ============================================================================
-//  Rilevamento degli eventi
+//  Event detection
 // ============================================================================
 
 void onPlayerPreUpdate(Player* self) {
@@ -1711,7 +1711,7 @@ void onPlayerPreUpdate(Player* self) {
 	if (r.player != self)
 		resetPlayer(pid, self);
 
-	// Sicurezza: il gioco ha tolto il ragdoll (morte, transizioni)
+	// Safety: the game removed the ragdoll (death, transitions)
 	if (r.active && (self->mainState != ragdollStateFn() || self->defeatedFlag || !inDefaultTransition(self))) {
 		removeBuffers(r);
 		r.active = false;
@@ -1726,7 +1726,7 @@ void onPlayerPreUpdate(Player* self) {
 	const float vy = fx2f(self->velocity.y);
 	const bool grounded = self->collisionFlag.ground;
 
-	// 5. Knockback da nemico
+	// 5. Enemy knockback
 	if (t.pendingKnock) {
 
 		t.pendingKnock = false;
@@ -1769,7 +1769,7 @@ void onPlayerPreUpdate(Player* self) {
 
 	const bool allow = t.cooldown == 0;
 
-	// 1. Caduta da altezza elevata
+	// 1. High fall
 	if (!grounded) {
 
 		if (vy > 0.0f || y > t.apexY)
@@ -1800,7 +1800,7 @@ void onPlayerPreUpdate(Player* self) {
 
 	const float runMax = dashMaxSpeed(self);
 
-	// 3. Scontro contro un muro ad alta velocità
+	// 3. High-speed wall crash
 	if (allow && ENABLE_WALL_BONK) {
 
 		const float bonk = runMax * BONK_SPEED_RATIO;
@@ -1814,7 +1814,7 @@ void onPlayerPreUpdate(Player* self) {
 
 	}
 
-	// 4. Derapata e caduta
+	// 4. Skid and fall
 	if (allow && ENABLE_SKID_FALL && grounded && (vx > 0.1f || vx < -0.1f)) {
 
 		const s8 move = vx > 0.0f ? 1 : -1;
@@ -1867,7 +1867,7 @@ void onModelPreRender(PlayerModel* pm, MtxFx43* mtx, Vec3* scale) {
 			return;
 
 		if (!ref.valid) {
-			// Questo frame NNS registra la posa: memorizza la matrice usata dal gioco
+			// This frame NNS records the pose: store the matrix used by the game
 			if (body->renderObj.flag & NNS_G3D_RENDEROBJ_FLAG_RECORD) {
 				ref.renderMtx = *mtx;
 				ref.scaleX = fx2f(scale->x);
@@ -1888,7 +1888,7 @@ void onModelPreRender(PlayerModel* pm, MtxFx43* mtx, Vec3* scale) {
 } // namespace
 
 // ============================================================================
-//  API pubblica
+//  Public API
 // ============================================================================
 
 bool Ragdoll::start(Player* player, Reason reason, float impactSpeed, s32 dir) {
@@ -1915,7 +1915,7 @@ bool Ragdoll::start(Player* player, Reason reason, float impactSpeed, s32 dir) {
 	r.baseVY = fx2f(player->velocity.y);
 	r.resume = false;
 
-	// impactSpeed = sqrt(2 g h)  ->  h = v^2 / 2g : ricostruisce il punto più alto della caduta
+	// impactSpeed = sqrt(2 g h)  ->  h = v^2 / 2g : rebuilds the highest point of the fall
 	r.fallApexY = fx2f(player->position.y) + impactSpeed * impactSpeed / (2.0f * GRAVITY);
 
 	if (player->subActionFlag.carrying)
@@ -1954,16 +1954,16 @@ bool Ragdoll::isActive(const Player* player) {
 }
 
 // ============================================================================
-//  Hook
+//  Hooks
 // ============================================================================
 
-// Player::onUpdate (inizio)
+// Player::onUpdate (start)
 ncp_hook(0x020FD1D4, 10)
 static void Ragdoll_playerPreUpdate(Player* self) {
 	onPlayerPreUpdate(self);
 }
 
-// Player::damage(StageActor& actor, fx32 velX, fx32 velY, PlayerDamageType type) (inizio)
+// Player::damage(StageActor& actor, fx32 velX, fx32 velY, PlayerDamageType type) (start)
 ncp_hook(0x02104A74, 10)
 static void Ragdoll_playerDamage(Player* self, StageActor* attacker) {
 
@@ -1977,7 +1977,7 @@ static void Ragdoll_playerDamage(Player* self, StageActor* attacker) {
 
 }
 
-// Player::losePowerup (inizio)
+// Player::losePowerup (start)
 ncp_hook(0x02104DC8, 10)
 static void Ragdoll_playerLosePowerup(Player* self) {
 
@@ -1993,14 +1993,14 @@ static void Ragdoll_playerLosePowerup(Player* self) {
 	if (t.attackerTimer && t.attackerX != x)
 		dir = x > t.attackerX ? 1 : -1;
 	else
-		dir = self->direction == 0 ? -1 : 1;	// all'indietro rispetto a dove guarda
+		dir = self->direction == 0 ? -1 : 1;	// backwards relative to where it faces
 
 	t.pendingKnock = true;
 	t.knockDir = dir;
 
 }
 
-// PlayerModel::render(MtxFx43& bodyModelMatrix, Vec3& scale, ...) (inizio)
+// PlayerModel::render(MtxFx43& bodyModelMatrix, Vec3& scale, ...) (start)
 ncp_hook(0x0212D154, 11)
 static void Ragdoll_modelPreRender(PlayerModel* self, MtxFx43* mtx, Vec3* scale) {
 	onModelPreRender(self, mtx, scale);

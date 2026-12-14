@@ -2,7 +2,7 @@
 #  NSMB but with ragdolls
 # ---------------------------------------------------------------------------
 
-# ROM, salvataggi e archivi (non vanno mai caricati su GitHub)
+# ROMs, saves and archives (never upload these to GitHub)
 *.nds
 *.sav
 *.dsv
@@ -11,19 +11,19 @@
 *.7z
 *.rar
 
-# Librerie esterne (Nitro SDK / Nitro System / NSMB-Code-Reference)
+# External libraries (Nitro SDK / Nitro System / NSMB-Code-Reference)
 /lib/
 /include/
 symbols.x
 symbols7.x
 symbols9.x
 
-# NCPatcher (generati)
+# NCPatcher (generated)
 /backup/
 /build/
 /__tmp/
 
-# Output di compilazione
+# Build output
 *.o
 *.d
 *.elf
@@ -33,7 +33,7 @@ symbols9.x
 /.vscode/
 /.idea/
 
-# Sistema operativo
+# Operating system
 Thumbs.db
 desktop.ini
 .DS_Store
