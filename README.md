@@ -8,6 +8,14 @@ The code is written in C++ and inserted into the game with [NCPatcher](https://g
 
 ---
 
+## Demo
+
+<video src="assets/media/demo.mp4" controls width="100%"></video>
+
+If the player doesn't show up, [watch or download the video here](assets/media/demo.mp4).
+
+---
+
 ## Features
 
 ### Physics ragdoll (`source/ragdoll/`)
@@ -60,6 +68,7 @@ NSMB-but-with-ragdolls/
 │   ├── textures/            textures and models (ncg, ncl, nsbmd, nmt)
 │   ├── screens/             screen images (enpg) and GIMP template
 │   ├── sound/               sound_data.sdat
+│   ├── media/               demo video
 │   └── icons/
 ├── tools/
 │   ├── convert_sdk.py       converts the Nitro SDK headers for GCC
